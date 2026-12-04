@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Predicción de resistencia del hormigón</title>
+<link href="{{ url_for('static', filename='estilos.css') }}" rel="stylesheet"/>
+</head>
+<body>
+<header class="portada">
+<div class="envuelto">
+<p class="eyebrow">Integrador de Machine Learning</p>
+<h1>Predicción de resistencia del hormigón</h1>
+
+</div>
+</header>
+<main class="envuelto">
+<div class="alerta error oculto" id="sin-modelo" style="margin-top:20px">
+<strong>No se pudieron cargar los datos del modelo.</strong> Abrí la aplicación desde Flask.
+  </div>
+<section aria-label="Guía de la aplicación" class="guia"><nav aria-label="Secciones" class="navegacion"><a href="#simulador">Predicción</a><a href="#logica">Cálculo de la red</a><a href="#entrenamiento">Entrenamiento</a><a href="#evaluacion">Evaluación</a></nav></section>
+<!-- ===================== 1. entrada y resultado ===================== -->
+<section aria-labelledby="simulador-titulo" id="simulador">
+<div class="rotulo"><h2 id="simulador-titulo">1. Predicción de resistencia</h2></div>
+
+<div class="rejilla">
+<div class="tarjeta">
+<h3>Ensayos de prueba</h3>
+<div class="presets" id="presets"></div>
+<h3>Ingredientes y edad de la mezcla</h3>
+<div class="campos" id="campos"></div>
+<div class="pie-form">
+
+<button id="reset" type="button">Restablecer</button>
+</div>
+</div>
+<div aria-live="polite" class="tarjeta resultado">
+<h3>Resistencia estimada</h3>
+<div class="cifra" id="cifra">
+<span class="valor" id="valor">—</span>
+<span class="unidad">MPa</span>
+</div>
+<div aria-hidden="true" class="medidor">
+<span class="relleno" id="relleno" style="width:0%"></span>
+<span class="marca" id="marca" style="left:0%"></span>
+</div>
+<div aria-hidden="true" class="escala"><span>0</span><span>20</span><span>40</span><span>60</span><span>85 MPa</span></div>
+
+<p class="interpretacion" id="interpretacion"></p>
+<p class="nota" id="error-medio"></p>
+<div class="comparacion oculto" id="comparacion"></div>
+<div id="avisos"></div>
+
+</div>
+</div>
+</section>
+<!-- ===================== 2. la lógica ===================== -->
+<section id="logica">
+<div class="rotulo"><h2>2. Cálculo de la predicción</h2></div>
+
+<div class="mapa-red">
+
+<details class="desplegable"><summary><span class="titulo-desplegable"><b>Arquitectura de la red</b></span></summary><div class="interior-desplegable"><div class="scroll"><svg aria-label="Red neuronal: las ocho entradas estandarizadas conectadas a todas las neuronas ocultas y a una salida" class="diagrama-red" id="diagrama-red" role="img" viewbox="0 0 740 300"></svg></div><div class="leyenda"><span><i class="p" style="background:#0e6b5b"></i>Activación positiva</span><span><i class="p" style="background:#c6cdd5"></i>Activación cero</span></div><p class="nota" id="cuenta-parametros"></p></div></details></div>
+
+<p aria-live="polite" class="estado-calculo" id="estado-calculo" role="status">Calculando…</p>
+<div class="pasos" hidden="" id="calculos-vivos">
+<details class="desplegable paso" id="paso-escalar"><summary><span class="titulo-desplegable"><b>1. Estandarización</b></span></summary><div class="interior-desplegable">
+
+<div class="formula">z<sub>i</sub> = (x<sub>i</sub> − μ<sub>i</sub>) / σ<sub>i</sub><br/><span class="c">x: valor ingresado · μ: media · σ: escala del entrenamiento · z: valor sin unidad</span></div>
+<div class="ejemplo-calculo"><label for="variable-ejemplo">Ejemplo de estandarización por variable</label><select id="variable-ejemplo"></select><div class="cuenta-dinamica" id="ejemplo-escalar"></div></div>
+<div class="scroll"><table class="tabla" id="tabla-normalizacion"><thead><tr><th>Variable</th><th>Entrada x</th><th>Media μ</th><th>Escala σ</th><th>x − μ</th><th>z = (x − μ)/σ</th></tr></thead><tbody></tbody></table></div><div class="datos-breves"><span>StandardScaler · ajuste solo en entrenamiento (<b data-dato="train_filas"></b>)</span><span>Escala σ: desvío poblacional (1 si varianza = 0)</span></div>
+
+</div></details>
+<details class="desplegable paso" id="paso-neuronas"><summary><span class="titulo-desplegable"><b>2. Capa oculta · ReLU</b></span></summary><div class="interior-desplegable">
+
+<div class="formula">a<sub>j</sub> = z<sub>1</sub>w<sub>1,j</sub> + … + z<sub>8</sub>w<sub>8,j</sub> + b<sub>j</sub><br/>h<sub>j</sub> = max(0, a<sub>j</sub>)<br/><span class="c">w: peso de entrada · b: sesgo · a: suma antes de ReLU · h: activación</span></div>
+<div class="ejemplo-calculo"><label for="neurona-ejemplo">Detalle del cálculo por neurona</label><select id="neurona-ejemplo"></select>
+<div class="scroll"><table class="tabla"><thead><tr><th>Entrada</th><th>z</th><th>Peso w</th><th>Producto z × w</th></tr></thead><tbody id="productos-neurona"></tbody></table></div>
+<div class="cuenta-dinamica" id="cuenta-neurona"></div>
+</div>
+<details class="desplegable"><summary><span class="titulo-desplegable"><b>Activaciones de todas las neuronas</b></span></summary><div class="interior-desplegable"><div class="scroll"><table class="tabla" id="tabla-neuronas"><thead><tr><th>Neurona</th><th>Σ productos</th><th>Sesgo b</th><th>Suma a</th><th>Activación h</th></tr></thead><tbody></tbody></table></div><div class="resumen" id="resumen-neuronas"></div></div></details>
+
+</div></details>
+<details class="desplegable paso" id="paso-salida"><summary><span class="titulo-desplegable"><b>3. Capa de salida · Resistencia</b></span></summary><div class="interior-desplegable">
+
+<div class="formula">ŷ = h<sub>1</sub>v<sub>1</sub> + … + h<sub>n</sub>v<sub>n</sub> + b<sub>salida</sub><br/><span class="c">v: peso de salida · ŷ: resistencia estimada en MPa</span></div>
+<div class="cuenta-dinamica" id="formula-salida"></div><div class="datos-breves"><span>Salida lineal · verificación con modelo.predict()</span><span>Redondeo: 4 decimales</span></div><details class="desplegable"><summary><span class="titulo-desplegable"><b>Aportes individuales a la salida</b></span></summary><div class="scroll"><table class="tabla" id="tabla-salida"><thead><tr><th>Neurona</th><th>Activación h</th><th>Peso de salida v</th><th>Aporte h × v</th></tr></thead><tbody></tbody></table></div></details>
+
+</div></details>
+</div>
+</section>
+<!-- ===================== 3. edad ===================== -->
+<details class="desplegable" id="edad"><summary><span class="titulo-desplegable"><b>Resistencia según la edad</b></span></summary><section class="interior-desplegable">
+
+<div class="interior-grafico">
+<svg aria-label="Resistencia estimada según la edad de curado" class="grafico" id="curva-edad" role="img" viewbox="0 0 760 300"></svg>
+<div class="leyenda">
+<span><i style="background:#0e6b5b"></i> predicción para tu mezcla</span>
+<span><i class="p" style="background:#fff;border:2px solid #0e6b5b"></i> edad que elegiste</span>
+<span>eje horizontal en escala logarítmica</span>
+</div>
+</div><div class="datos-breves"><span>Estimaciones sin garantía de crecimiento monótono.</span></div>
+</section></details>
+<!-- ===================== 5. entrenamiento ===================== -->
+<section id="entrenamiento">
+<div class="rotulo">
+<h2>3. Entrenamiento y selección</h2>
+</div>
+
+<details class="desplegable"><summary><b>Datos y particiones</b></summary><div class="interior-desplegable"><div class="particion-visible bloque-datos"><div class="datos-breves datos-conjunto"><span><b data-dato="filas"></b> registros</span><span><b data-dato="grupos"></b> mezclas</span><span><b data-dato="duplicados"></b> duplicados conservados</span><span>Sin faltantes</span></div>
+<div aria-hidden="true" class="barra-particiones" id="barra-particiones"></div>
+<div class="tarjetas3 particiones" id="leyenda-particiones"></div>
+
+<div class="datos-breves"><span>Separación por composición · 60/20/20 aproximado</span><span>Sin grupos compartidos</span></div></div></div></details>
+<details class="desplegable"><summary><span class="titulo-desplegable"><b>Detalle del entrenamiento y modelo de referencia</b></span></summary><div class="interior-desplegable">
+<h4>Proceso de aprendizaje</h4>
+<div class="ciclo-breve"><div class="datos-breves ciclo-etapas"><b>Predicción → Pérdida → Retropropagación → Adam → Repetición</b></div></div>
+<div class="formula">e = y − ŷ<br/>MSE = Σ(e²) / n<br/>Pérdida = ½ MSE + regularización L2</div>
+
+<h4>Modelo de referencia</h4><div class="cuenta-dinamica" id="baseline-cuenta"></div><h4>Configuración de las redes</h4><div class="scroll"><table class="tabla config"><tbody>
+<tr><td>Arquitecturas</td><td>8–8–1 / 8–16–1</td></tr><tr><td>Activación oculta / salida</td><td>ReLU / Lineal</td></tr><tr><td>Optimizador</td><td>Adam</td></tr><tr><td>Tasa inicial / α L2</td><td>0,001 / 0,001</td></tr><tr><td>Lote / máximo de épocas</td><td>64 / 5000</td></tr><tr><td>Semilla</td><td>42</td></tr><tr><td>Red seleccionada</td><td data-dato="seleccion"></td></tr><tr><td>Épocas / segundos</td><td><span data-dato="epocas"></span> / <span data-dato="segundos"></span></td></tr></tbody></table></div>
+</div></details>
+<details class="desplegable"><summary><span class="titulo-desplegable"><b>Comparación y selección de modelos</b></span></summary><div class="interior-desplegable"><div class="bloque-datos">
+<h3>Comparación en validación</h3>
+<div class="scroll"><table class="tabla"><thead><tr><th>Modelo</th><th>MAE val (MPa)</th><th>RMSE val (MPa)</th><th>MAE ent. (MPa)</th><th>Segundos</th><th>Épocas</th><th>Aviso</th></tr></thead><tbody id="validacion-tabla"></tbody></table></div><div class="datos-breves"><span>Selección por MAE de validación: <b data-dato="seleccion"></b></span><span>Empate exacto: Red A</span></div>
+
+</div>
+</div></details>
+</section>
+<!-- ===================== 4. calidad ===================== -->
+<section id="evaluacion">
+<div class="rotulo">
+<h2>4. Evaluación del modelo</h2>
+
+</div>
+<details class="desplegable"><summary><b>Métricas de prueba</b></summary><div class="interior-desplegable"><div class="bloque-datos">
+
+<div class="metricas" id="metricas"></div>
+<div class="scroll" style="margin-top:16px">
+<table class="tabla" id="tabla-metricas">
+<thead><tr><th>Modelo</th><th>MAE (MPa)</th><th>RMSE (MPa)</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+
+</div></div></details><details class="desplegable"><summary><span class="titulo-desplegable"><b>Predicciones frente a valores reales</b></span></summary><div class="interior-desplegable">
+<h3>Resistencia estimada frente a resistencia real</h3>
+<svg aria-label="Dispersión de valores reales contra predichos" class="grafico" id="dispersion" role="img" viewbox="0 0 560 430"></svg>
+<div class="leyenda">
+<span><i class="p" style="background:rgba(14,107,91,.5)"></i> un ensayo</span>
+<span><i style="background:repeating-linear-gradient(90deg,#9b1c1c 0 5px,transparent 5px 9px)"></i> predicción perfecta (y = x)</span>
+</div>
+</div></details>
+<details class="desplegable"><summary><span class="titulo-desplegable"><b>Cálculo de MAE, RMSE y R²</b></span></summary><div class="interior-desplegable">
+
+<div class="cuenta-dinamica" id="ejemplo-error"></div>
+<div class="detalle-metricas" id="cuentas-metricas"></div><div class="datos-breves"><span>R² ≠ porcentaje de aciertos</span><span>MAE ≠ intervalo de predicción</span></div>
+
+</div></details>
+<details class="desplegable"><summary><span class="titulo-desplegable"><b>Diagnóstico y evidencia experimental</b></span></summary><section class="oculto interior-desplegable" id="evidencia">
+<div class="bloque-datos">
+<h3>Estadísticas y correlaciones de entrenamiento</h3>
+<div class="scroll"><table class="tabla"><thead><tr><th>Variable</th><th>Mínimo</th><th>Máximo</th><th>Media</th><th>Desvío</th><th>Correlación</th></tr></thead><tbody id="estadisticas-tabla"></tbody></table></div><div class="datos-breves"><span>Correlación de Pearson ≠ causalidad</span></div>
+
+<p class="nota" id="grupos-split"></p>
+<p class="nota" id="versiones"></p>
+</div>
+<div class="bloque-datos">
+<h3>Curvas de pérdida (entrenamiento)</h3>
+<svg aria-label="Curvas de pérdida" class="grafico" id="perdida-web" role="img" viewbox="0 0 560 250"></svg>
+<div class="leyenda"><span><i style="background:#0e6b5b"></i>Red A</span><span><i style="background:#6877a9"></i>Red B</span></div>
+</div>
+<div class="rejilla" style="margin-top:14px">
+<div class="tarjeta"><h3>Distribución de resistencia en entrenamiento</h3><svg aria-label="Histograma de entrenamiento" class="grafico" id="train-web" role="img" viewbox="0 0 560 250"></svg></div>
+<div class="tarjeta"><h3>Residuos en prueba (real − estimado)</h3><svg aria-label="Histograma de residuos" class="grafico" id="residuos-web" role="img" viewbox="0 0 560 250"></svg><p class="nota" id="resumen-residuos"></p></div>
+</div>
+</section></details></section>
+
+</main>
+<script id="datos-modelo" type="application/json">{{ datos | tojson }}</script>
+<script defer="" src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
